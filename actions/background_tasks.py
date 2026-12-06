@@ -78,6 +78,17 @@ def background_tasks(parameters: dict, player=None) -> str:
         rows = [_row(t) for t in eng.list(10)]
         return "\n".join(rows) if rows else "No background tasks yet."
 
+    if action == "cancel_all":
+        # Iterate the complete store, not eng.list(limit), so a bulk stop never
+        # silently leaves older active tasks running.
+        active = [t for t in eng.store.all() if t.get("status") in ACTIVE]
+        if not active:
+            return outcome.done("background_tasks", cancelled=0, note="no active background tasks")
+        cancelled = sum(bool(eng.cancel(t["id"])) for t in active)
+        return outcome.done("background_tasks", cancelled=cancelled,
+                            not_cancelled=len(active) - cancelled,
+                            note="all active background tasks were asked to stop")
+
     tid = str(a.get("task_id") or "").strip()
     tasks = eng.list(50)
     if tid:
@@ -134,17 +145,19 @@ TOOL = {
         "work from. After start, say in one short sentence that it is under way — the result is "
         "announced by itself when done. "
         "list = the tasks and their state; status = how one is going; result = a finished task's "
-        "result; finish = stop now and write up what was found; cancel = stop without a result; "
+        "result; finish = stop now and write up what was found; cancel = stop one task without a result; "
+        "cancel_all = stop every active background task without a result (use when the user says "
+        "to close, stop, or cancel all background tasks); "
         "steer = add an instruction to a running task (note); agents = the available agents. "
-        "task_id may be left empty to mean the latest task."),
-    "brief": "Hands long work (research, reports) to a background agent: start, list, status, "
-             "result, finish, cancel, steer.",
+        "task_id may be left empty to mean the latest task.") ,
+    "brief": "Hands long work (research, reports) to a background agent: start, list, status, result, "
+             "finish, cancel, cancel_all, steer.",
     "tier": "core",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {"type": "STRING",
-                       "enum": ["start", "list", "status", "result", "finish", "cancel", "steer", "agents"]},
+                       "enum": ["start", "list", "status", "result", "finish", "cancel", "cancel_all", "steer", "agents"]},
             "task": {"type": "STRING", "description": "for start: the whole task, self-contained"},
             "agent": {"type": "STRING", "description": "for start: researcher | general"},
             "minutes": {"type": "INTEGER", "description": "for start: time budget in minutes"},
